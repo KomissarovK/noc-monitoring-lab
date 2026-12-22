@@ -1,0 +1,100 @@
+name: noc-lab
+services:
+  zabbix-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: zabbix
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD: ${ZABBIX_DB_PASSWORD:?run scripts/init-env.py}
+    volumes:
+      - zabbix-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zabbix -d zabbix"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [monitoring]
+    restart: unless-stopped
+  zabbix-server:
+    image: zabbix/zabbix-server-pgsql:alpine-7.0-latest
+    environment:
+      DB_SERVER_HOST: zabbix-db
+      POSTGRES_DB: zabbix
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD: ${ZABBIX_DB_PASSWORD}
+    depends_on:
+      zabbix-db:
+        condition: service_healthy
+    networks: [monitoring]
+    restart: unless-stopped
+  zabbix-web:
+    image: zabbix/zabbix-web-nginx-pgsql:alpine-7.0-latest
+    environment:
+      ZBX_SERVER_HOST: zabbix-server
+      DB_SERVER_HOST: zabbix-db
+      POSTGRES_DB: zabbix
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD: ${ZABBIX_DB_PASSWORD}
+      PHP_TZ: Europe/Moscow
+    depends_on:
+      - zabbix-server
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks: [monitoring]
+    restart: unless-stopped
+  lab-agent:
+    image: zabbix/zabbix-agent:alpine-7.0-latest
+    environment:
+      ZBX_HOSTNAME: lab-agent
+      ZBX_SERVER_HOST: zabbix-server
+    networks: [monitoring]
+    restart: unless-stopped
+  demo-web:
+    image: nginx:alpine
+    volumes:
+      - ./demo/index.html:/usr/share/nginx/html/index.html:ro
+    ports:
+      - "127.0.0.1:8082:80"
+    networks: [monitoring]
+    restart: unless-stopped
+  glpi-db:
+    image: mysql:8.4
+    environment:
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_DATABASE: glpi
+      MYSQL_USER: glpi
+      MYSQL_PASSWORD: ${GLPI_DB_PASSWORD:?run scripts/init-env.py}
+    volumes:
+      - glpi-db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    networks: [helpdesk]
+    restart: unless-stopped
+  glpi:
+    image: ${GLPI_IMAGE:-glpi/glpi:latest}
+    environment:
+      GLPI_DB_HOST: glpi-db
+      GLPI_DB_NAME: glpi
+      GLPI_DB_USER: glpi
+      GLPI_DB_PASSWORD: ${GLPI_DB_PASSWORD}
+      GLPI_DB_PORT: "3306"
+      GLPI_INSTALL_MODE: DOCKER
+    volumes:
+      - glpi-data:/var/glpi
+    depends_on:
+      glpi-db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8081:80"
+    networks: [helpdesk]
+    restart: unless-stopped
+networks:
+  monitoring:
+  helpdesk:
+volumes:
+  zabbix-data:
+  glpi-db-data:
+  glpi-data:

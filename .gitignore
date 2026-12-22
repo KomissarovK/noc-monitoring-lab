@@ -1,0 +1,7 @@
+.env
+__pycache__/
+*.pyc
+.pytest_cache/
+evidence/*.png
+evidence/*.jpg
+evidence/*.log
